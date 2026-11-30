@@ -1,204 +1,43 @@
 "use client";
-
-import { useEffect, useRef, useState } from "react";
-
-type StoredFile = {
-  path: string;
-  size: number;
-};
+import { useCallback, useEffect, useState } from "react";
+import "./admin.css";
+import Dashboard from "./Dashboard";
+import { Icon } from "./util";
 
 export default function AdminPage() {
+  const [auth, setAuth] = useState<"loading" | "in" | "out">("loading");
   const [password, setPassword] = useState("");
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [loginError, setLoginError] = useState("");
-  const [checkingSession, setCheckingSession] = useState(true);
-
-  const [files, setFiles] = useState<StoredFile[]>([]);
-  const [loadingFiles, setLoadingFiles] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState("");
-
-  const singleFileInput = useRef<HTMLInputElement>(null);
-  const folderInput = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    loadFiles(true);
+    fetch("/api/auth", { cache: "no-store" }).then((r) => r.json()).then((d) => setAuth(d.authenticated ? "in" : "out")).catch(() => setAuth("out"));
   }, []);
+  const logout = useCallback(() => { setAuth("out"); setPassword(""); }, []);
 
-  async function loadFiles(isInitialCheck = false) {
-    setLoadingFiles(true);
+  async function login(e: React.FormEvent) {
+    e.preventDefault(); setError(""); setBusy(true);
     try {
-      const res = await fetch("/api/files");
-      const data = await res.json();
-      if (res.ok) {
-        setFiles(data.files);
-        setLoggedIn(true);
-      }
-    } finally {
-      setLoadingFiles(false);
-      if (isInitialCheck) setCheckingSession(false);
-    }
+      const res = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) setAuth("in"); else setError(d.error || "Não foi possível entrar.");
+    } catch { setError("Sem conexão com o servidor."); } finally { setBusy(false); }
   }
 
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setLoginError("");
-    const res = await fetch("/api/auth", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    if (res.ok) {
-      setLoggedIn(true);
-      loadFiles();
-    } else {
-      setLoginError("Senha incorreta.");
-    }
-  }
-
-  async function handleLogout() {
-    await fetch("/api/auth", { method: "DELETE" });
-    setLoggedIn(false);
-    setPassword("");
-  }
-
-  async function uploadFileList(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
-
-    setUploading(true);
-    setMessage("");
-    try {
-      const formData = new FormData();
-      Array.from(fileList).forEach((file) => {
-        // webkitRelativePath só existe quando é upload de pasta;
-        // pra arquivo avulso usamos o nome direto.
-        const relativePath = (file as any).webkitRelativePath || file.name;
-        formData.append("file", file);
-        formData.append("path", relativePath);
-      });
-
-      const res = await fetch("/api/files", { method: "POST", body: formData });
-      const data = await res.json();
-      if (res.ok) {
-        setMessage(`${data.count} arquivo(s) enviado(s) com sucesso.`);
-        loadFiles();
-      } else {
-        setMessage(`Erro: ${data.error}`);
-      }
-    } finally {
-      setUploading(false);
-      if (singleFileInput.current) singleFileInput.current.value = "";
-      if (folderInput.current) folderInput.current.value = "";
-    }
-  }
-
-  async function handleDelete(path: string) {
-    if (!confirm(`Apagar "${path}"?`)) return;
-    const res = await fetch("/api/files/delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }),
-    });
-    if (res.ok) {
-      loadFiles();
-    } else {
-      const data = await res.json();
-      setMessage(`Erro ao apagar: ${data.error}`);
-    }
-  }
-
-  if (checkingSession) {
+  if (auth === "loading") return <div className="adm login-wrap"><span className="spin big" /></div>;
+  if (auth === "out") {
     return (
-      <div className="container">
-        <div className="card">Carregando...</div>
+      <div className="adm login-wrap">
+        <form className="login" onSubmit={login}>
+          <span className="logo big"><Icon name="lock" size={26} /></span>
+          <h1>Painel do CDN</h1>
+          <p className="muted">Acesso restrito. Seus arquivos ficam criptografados no GitHub.</p>
+          <input type="password" autoFocus placeholder="Senha" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          {error && <p className="err small">{error}</p>}
+          <button className="btn primary wide" disabled={busy || !password}>{busy ? <span className="spin" /> : "Entrar"}</button>
+        </form>
       </div>
     );
   }
-
-  if (!loggedIn) {
-    return (
-      <div className="container">
-        <div className="card">
-          <h1>Login</h1>
-          <form onSubmit={handleLogin}>
-            <input
-              type="password"
-              placeholder="Senha"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoFocus
-            />
-            <button type="submit">Entrar</button>
-          </form>
-          {loginError && <p style={{ color: "#ff6b6b" }}>{loginError}</p>}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="container">
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h1>Admin</h1>
-          <button onClick={handleLogout}>Sair</button>
-        </div>
-
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "16px 0" }}>
-          <div>
-            <label style={{ display: "block", fontSize: 13, opacity: 0.7, marginBottom: 4 }}>
-              Um ou mais arquivos
-            </label>
-            <input
-              ref={singleFileInput}
-              type="file"
-              multiple
-              disabled={uploading}
-              onChange={(e) => uploadFileList(e.target.files)}
-            />
-          </div>
-          <div>
-            <label style={{ display: "block", fontSize: 13, opacity: 0.7, marginBottom: 4 }}>
-              Pasta inteira (mantém a estrutura — ideal pra site com index.html + css + js)
-            </label>
-            <input
-              ref={folderInput}
-              type="file"
-              disabled={uploading}
-              // @ts-ignore - atributo não tipado, mas suportado pelos navegadores
-              webkitdirectory=""
-              directory=""
-              multiple
-              onChange={(e) => uploadFileList(e.target.files)}
-            />
-          </div>
-        </div>
-        {uploading && <p>Enviando...</p>}
-        {message && <p>{message}</p>}
-      </div>
-
-      <div className="card">
-        <h2>Arquivos</h2>
-        {loadingFiles && <p>Carregando lista...</p>}
-        {!loadingFiles && files.length === 0 && <p>Nenhum arquivo enviado ainda.</p>}
-        {files.map((f) => (
-          <div className="file-row" key={f.path}>
-            <div>
-              <a href={`/${f.path}`} target="_blank" rel="noreferrer">
-                {f.path}
-              </a>
-              {" · "}
-              <a href={`/raw/${f.path}`} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
-                ver código
-              </a>
-              <div style={{ fontSize: 12, opacity: 0.6 }}>{(f.size / 1024).toFixed(0)} KB</div>
-            </div>
-            <button className="danger" onClick={() => handleDelete(f.path)}>
-              Apagar
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+  return <div className="adm"><Dashboard onLogout={logout} /></div>;
 }

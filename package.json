@@ -1,22 +1,25 @@
 {
-  "name": "pdf-site",
-  "version": "1.0.0",
+  "name": "cdn-joaoricardo",
+  "version": "2.0.0",
   "private": true,
+  "description": "CDN de arquivos com cofre criptografado em chunks no GitHub, painel admin e visualizações para agents.",
+  "engines": { "node": ">=20" },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "next": "14.2.5",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "next": "15.5.29",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
-    "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0",
-    "typescript": "^5.5.4"
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
   }
 }
