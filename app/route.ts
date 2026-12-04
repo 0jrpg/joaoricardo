@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 // desenhado automaticamente pelo próprio navegador quando o Content-Type é
 // application/xml; não precisamos (nem devemos) recriar esse HTML/CSS.
 export async function GET(request: Request) {
-  const host = request.headers.get("host") || "cdnjoaoricardo.vercel.app";
+  const host = request.headers.get("host") || "cdn.files.joaoricardo.space";
   const userAgent = request.headers.get("user-agent") || "Unknown-Client";
   const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "0.0.0.0";
   const country = request.headers.get("x-vercel-ip-country") || "BR";
@@ -22,82 +22,74 @@ export async function GET(request: Request) {
   const branch = process.env.GITHUB_BRANCH || "main";
   const rootPrefix = process.env.GITHUB_FILES_PATH || "files";
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<Error xmlns="http://cdn.files.joaoricardo.space">
-    <Code>AccessDenied</Code>
-    <Message>Access Denied: Anonymous root bucket listing is disabled on this CDN endpoint.</Message>
-    <Resource>/</Resource>
-    <BucketName>${bucketName}</BucketName>
-    <RequestId>${requestId}</RequestId>
-    <HostId>${hostId}</HostId>
-    <Endpoint>${host}</Endpoint>
-    <Region>sa-east-1</Region>
-    <AvailabilityZone>gru1-edge-az02</AvailabilityZone>
-    <Timestamp>${timestamp}</Timestamp>
-    <HTTPStatus>403 Forbidden</HTTPStatus>
-    <PolicyEvaluation>
-        <Action>s3:ListBucket</Action>
-        <Effect>ExplicitDeny</Effect>
-        <Principal>AnonymousUser</Principal>
-        <EvaluatedStatements>
-            <Statement>
-                <Sid>DenyRootDirectoryEnumeration</Sid>
-                <Resource>arn:aws:s3:::${bucketName}/*</Resource>
-                <Condition>
-                    <StringEquals>
-                        <KeyPrefix>/</KeyPrefix>
-                        <PublicListing>false</PublicListing>
-                    </StringEquals>
-                </Condition>
-                <Result>DENY</Result>
-            </Statement>
-            <Statement>
-                <Sid>AllowDirectObjectKeyRetrieval</Sid>
-                <Resource>arn:aws:s3:::${bucketName}/${rootPrefix}/*</Resource>
-                <Condition>
-                    <Bool>
-                        <ExactObjectKeyRequired>true</ExactObjectKeyRequired>
-                    </Bool>
-                </Condition>
-                <Result>NOT_APPLICABLE_TO_ROOT</Result>
-            </Statement>
-        </EvaluatedStatements>
-    </PolicyEvaluation>
-    <StorageArchitecture>
-        <Engine>GitHub-Edge-Object-Router/2.4</Engine>
-        <UpstreamRepository>${bucketOwner}/${bucketName}</UpstreamRepository>
-        <UpstreamBranch>${branch}</UpstreamBranch>
-        <ObjectMountPath>/${rootPrefix}/</ObjectMountPath>
-        <ContentDetection>
-            <Strategy>MagicNumberBinarySniffing</Strategy>
-            <Fallback>FileExtensionMimeLookup</Fallback>
-            <RawInspectionRoute>/raw/{object-key}</RawInspectionRoute>
-            <ManagementConsole>/admin</ManagementConsole>
-        </ContentDetection>
-        <SupportedMimeGroups>
-            <MimeGroup name="documents">application/pdf, text/html, text/plain, text/markdown</MimeGroup>
-            <MimeGroup name="images">image/png, image/jpeg, image/webp, image/gif, image/svg+xml, image/x-icon</MimeGroup>
-            <MimeGroup name="media">audio/mpeg, audio/ogg, audio/wav, video/mp4, video/webm</MimeGroup>
-            <MimeGroup name="web-assets">text/css, application/javascript, application/json, font/woff2</MimeGroup>
-            <MimeGroup name="archives">application/zip, application/x-7z-compressed, application/vnd.rar</MimeGroup>
-            <MimeGroup name="binary">application/octet-stream</MimeGroup>
-        </SupportedMimeGroups>
-    </StorageArchitecture>
-    <RequestContext>
-        <ClientIP>${forwardedFor}</ClientIP>
-        <GeoLocation>${decodeURIComponent(city)}, ${country}</GeoLocation>
-        <EdgeTraceId>${vercelId}</EdgeTraceId>
-        <Protocol>HTTP/2.0</Protocol>
-        <Encryption>TLSv1.3 (AEAD-AES128-GCM-SHA256)</Encryption>
-        <CacheControl>no-store, must-revalidate</CacheControl>
-        <UserAgent><![CDATA[${userAgent}]]></UserAgent>
-    </RequestContext>
-    <ResolutionHint>
-        <Description>To retrieve an object from this CDN, specify its full relative key path in the URL.</Description>
-        <DirectAccessExample>https://${host}/pasta/arquivo.ext</DirectAccessExample>
-        <RawSourceExample>https://${host}/raw/pasta/arquivo.ext</RawSourceExample>
-    </ResolutionHint>
-</Error>`;
+  const xml = 
+import crypto from "node:crypto";
+
+const KEY = Buffer.from(
+  process.env.CDN_AES_KEY,
+  "base64"
+);
+
+if (KEY.length !== 32) {
+  throw new Error("CDN_AES_KEY must contain 32 bytes");
+}
+
+function encrypt(value) {
+  const nonce = crypto.randomBytes(12);
+
+  const cipher = crypto.createCipheriv(
+    "aes-256-gcm",
+    KEY,
+    nonce
+  );
+
+  const ciphertext = Buffer.concat([
+    cipher.update(value, "utf8"),
+    cipher.final()
+  ]);
+
+  return {
+    nonce: nonce.toString("base64"),
+    tag: cipher.getAuthTag().toString("base64"),
+    ciphertext: ciphertext.toString("base64")
+  };
+}
+
+function createResponse() {
+  const data = {
+    Status: "403 Forbidden",
+    Code: "AccessDenied",
+    Message: "Anonymous access denied",
+    Endpoint: "cdn.files.joaoricardo.space",
+    BucketName: "joaoricardo",
+    Region: "sa-east-1",
+    Engine: "GitHub-Edge-Object-Router/2.4"
+  };
+
+  const xml = Object.entries(data).map(([name, value]) => {
+    const encrypted = encrypt(value);
+
+    return `
+  <${name}>
+    <Nonce>${encrypted.nonce}</Nonce>
+    <Tag>${encrypted.tag}</Tag>
+    <Ciphertext>${encrypted.ciphertext}</Ciphertext>
+  </${name}>`;
+  }).join("");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<CDNResponse algorithm="AES-256-GCM"
+             encoding="BASE64">
+${xml}
+</CDNResponse>`;
+}
+
+export default function handler(req, res) {
+  res.setHeader("Content-Type", "application/xml; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store, private");
+  res.status(403).send(createResponse());
+}
+
 
   return new NextResponse(xml, {
     status: 403,
